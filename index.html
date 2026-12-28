@@ -350,6 +350,39 @@
         width: 100%;
         overflow-x: auto;
       }
+      .year-tabs {
+        display: inline-flex;
+        gap: 6px;
+        margin-left: auto;
+      }
+      .year-tab {
+        border: 1px solid var(--line);
+        background: var(--card);
+        color: var(--sub);
+        border-radius: 8px;
+        padding: 4px 14px;
+        font-size: 13px;
+        cursor: pointer;
+        transition: 0.15s;
+      }
+      .year-tab:hover {
+        border-color: var(--brand);
+        color: var(--brand);
+      }
+      .year-tab.active {
+        background: var(--brand);
+        border-color: var(--brand);
+        color: #fff;
+        font-weight: 600;
+      }
+      .empty-hist {
+        text-align: center;
+        color: var(--sub);
+        font-size: 13px;
+        padding: 28px 12px;
+        border: 1px dashed var(--line);
+        border-radius: 10px;
+      }
       .legend {
         display: flex;
         gap: 16px;
@@ -500,10 +533,11 @@
             <span>92# 汽油变动</span><b id="lastAdj92">--</b>
           </div>
           <div class="info-row">
-            <span>2026 年累计</span><b id="yearSum">--</b>
+            <span id="yearSumLabel">2026 年累计</span><b id="yearSum">--</b>
           </div>
           <div class="info-row">
-            <span>今年调价格局</span><b id="yearPattern">--</b>
+            <span id="yearPatternLabel">今年调价格局</span
+            ><b id="yearPattern">--</b>
           </div>
           <div class="info-row">
             <span>后续窗口</span
@@ -535,15 +569,18 @@
 
       <div class="card section">
         <div class="sec-title">
-          2026 年历史油价走势
+          <span id="historyTitle">2026 年历史油价走势</span>
           <span class="tag">标准品汽油累计调价幅度（元/吨）</span>
+          <div class="year-tabs" id="yearTabs"></div>
         </div>
         <div class="legend">
           <span><i style="background: #1668dc"></i>汽油累计变动</span>
           <span><i style="background: #f0a020"></i>柴油累计变动</span>
         </div>
         <div class="chart-box" id="chart"></div>
-        <div class="sec-title" style="margin-top: 22px">历次调价明细</div>
+        <div class="sec-title" style="margin-top: 22px">
+          <span id="histListTitle">2026 年历次调价明细</span>
+        </div>
         <div class="hist-list" id="histList"></div>
       </div>
       <div class="card section">
@@ -576,9 +613,10 @@
     </div>
 
     <script>
-      /* ============ 静态数据：2026 年调价记录 ============ */
-      const HISTORY = [
-        { d: "01-06", gas: 0, diesel: 0, perL: 0 },
+      /* ============ 静态数据：历年调价记录 ============ */
+      const HISTORY_BY_YEAR = {
+        2026: [
+          { d: "01-06", gas: 0, diesel: 0, perL: 0 },
         { d: "01-20", gas: 85, diesel: 85, perL: 0.06 },
         { d: "02-03", gas: 205, diesel: 195, perL: 0.17 },
         { d: "02-24", gas: 175, diesel: 170, perL: 0.14 },
@@ -602,8 +640,10 @@
         { d: "11-12", gas: -645, diesel: -625, perL: -0.49 },
         { d: "11-26", gas: -440, diesel: -425, perL: -0.35 },
         { d: "12-10", gas: 0, diesel: 0, perL: 0 },
-        { d: "12-24", gas: -275, diesel: -270, perL: -0.22 },
-      ];
+          { d: "12-24", gas: -275, diesel: -270, perL: -0.22 },
+        ],
+        2027: [], // 2027 年调价结果随每轮窗口追加
+      };
       const FUTURE_WINDOWS = [
         "2027-01-08",
         "2027-01-22",
@@ -748,6 +788,34 @@
           )
           .join("");
       }
+      const YEAR_LIST = Object.keys(HISTORY_BY_YEAR)
+        .map(Number)
+        .sort((a, b) => b - a);
+      const DATA_YEARS = YEAR_LIST.filter((y) => HISTORY_BY_YEAR[y].length > 0);
+      const LATEST_YEAR = DATA_YEARS[0] || YEAR_LIST[0];
+      let curYear = HISTORY_BY_YEAR[new Date().getFullYear()]
+        ? new Date().getFullYear()
+        : LATEST_YEAR;
+      function historyOf(year) {
+        return HISTORY_BY_YEAR[year] || [];
+      }
+      function renderYearTabs() {
+        document.getElementById("yearTabs").innerHTML = YEAR_LIST.map(
+          (y) =>
+            `<button class="year-tab ${y === curYear ? "active" : ""}" data-y="${y}">${y} 年</button>`,
+        ).join("");
+        document.querySelectorAll(".year-tab").forEach((b) => {
+          b.onclick = () => {
+            curYear = Number(b.dataset.y);
+            renderYearTabs();
+            renderChart();
+          };
+        });
+        document.getElementById("historyTitle").textContent =
+          `${curYear} 年历史油价走势`;
+        document.getElementById("histListTitle").textContent =
+          `${curYear} 年历次调价明细`;
+      }
       function renderNextWindow() {
         const now = new Date();
         const today = new Date(
@@ -781,25 +849,44 @@
             ? rest.join("、")
             : "待公布";
         }
-        const last = HISTORY[HISTORY.length - 1];
+        const hist = historyOf(LATEST_YEAR);
+        document.getElementById("yearSumLabel").textContent =
+          `${LATEST_YEAR} 年累计`;
+        document.getElementById("yearPatternLabel").textContent =
+          `${LATEST_YEAR} 年格局`;
+        if (!hist.length) {
+          document.getElementById("lastAdj").textContent = "--";
+          document.getElementById("lastAdj92").textContent = "--";
+          document.getElementById("yearSum").textContent = "--";
+          document.getElementById("yearPattern").textContent = "--";
+          return;
+        }
+        const last = hist[hist.length - 1];
         document.getElementById("lastAdj").textContent =
-          `2026年${last.d.replace(/^0/, "")}（汽${last.gas > 0 ? "+" : ""}${last.gas}/柴${last.diesel > 0 ? "+" : ""}${last.diesel}元/吨）`;
+          `${LATEST_YEAR}年${last.d.replace(/^0/, "")}（汽${last.gas > 0 ? "+" : ""}${last.gas}/柴${last.diesel > 0 ? "+" : ""}${last.diesel}元/吨）`;
         const c = fmtChange(last.perL);
         const el92 = document.getElementById("lastAdj92");
         el92.innerHTML = `<span class="chg ${c.cls}">${c.sign} ${Math.abs(last.perL).toFixed(2)} 元/升</span>`;
-        const gasSum = HISTORY.reduce((s, h) => s + h.gas, 0);
+        const gasSum = hist.reduce((s, h) => s + h.gas, 0);
         document.getElementById("yearSum").innerHTML =
           `<span style="color:${gasSum >= 0 ? "var(--up)" : "var(--down)"}">汽油 ${gasSum > 0 ? "+" : ""}${gasSum} 元/吨</span>`;
-        const ups = HISTORY.filter((h) => h.gas > 0).length,
-          downs = HISTORY.filter((h) => h.gas < 0).length,
-          flats = HISTORY.filter((h) => h.gas === 0).length;
+        const ups = hist.filter((h) => h.gas > 0).length,
+          downs = hist.filter((h) => h.gas < 0).length,
+          flats = hist.filter((h) => h.gas === 0).length;
         document.getElementById("yearPattern").textContent =
           `${ups}涨 ${downs}跌 ${flats}搁浅`;
       }
       function renderChart() {
+        const hist = historyOf(curYear);
+        if (!hist.length) {
+          const tip = `<div class="empty-hist">${curYear} 年暂无调价记录，可切换其他年份查看历史走势</div>`;
+          document.getElementById("chart").innerHTML = tip;
+          document.getElementById("histList").innerHTML = "";
+          return;
+        }
         let cg = 0,
           cd = 0;
-        const pts = HISTORY.map((h) => {
+        const pts = hist.map((h) => {
           cg += h.gas;
           cd += h.diesel;
           return { d: h.d, g: cg, dl: cd };
@@ -839,10 +926,10 @@
             svg += `<text x="${X(i)}" y="${H - 12}" text-anchor="middle" font-size="11" fill="#6b7688">${p.d}</text>`;
         });
         const lp = pts[pts.length - 1];
-        svg += `<text x="${X(pts.length - 1)}" y="${Y(lp.g) - 12}" text-anchor="end" font-size="13" font-weight="700" fill="#1668dc">+${lp.g}</text>`;
+        svg += `<text x="${X(pts.length - 1)}" y="${Y(lp.g) - 12}" text-anchor="end" font-size="13" font-weight="700" fill="#1668dc">${lp.g > 0 ? "+" : ""}${lp.g}</text>`;
         svg += `</svg>`;
         document.getElementById("chart").innerHTML = svg;
-        document.getElementById("histList").innerHTML = [...HISTORY]
+        document.getElementById("histList").innerHTML = [...hist]
           .reverse()
           .map((h) => {
             const cls = h.gas > 0 ? "up" : h.gas < 0 ? "down" : "flat";
@@ -851,7 +938,7 @@
               h.gas === 0
                 ? "不作调整"
                 : `${sign}汽油${Math.abs(h.gas)}元/吨 · 柴油${Math.abs(h.diesel)}元/吨`;
-            return `<div class="hist-item"><span class="d">2026年${h.d.replace(/^0/, "")} 24时</span><span class="chg ${cls}" style="font-size:12px">${txt}${h.gas !== 0 ? `<br><span style="font-weight:400;color:var(--sub)">约合 92# ${h.perL > 0 ? "+" : ""}${h.perL} 元/升</span>` : ""}</span></div>`;
+            return `<div class="hist-item"><span class="d">${curYear}年${h.d.replace(/^0/, "")} 24时</span><span class="chg ${cls}" style="font-size:12px">${txt}${h.gas !== 0 ? `<br><span style="font-weight:400;color:var(--sub)">约合 92# ${h.perL > 0 ? "+" : ""}${h.perL} 元/升</span>` : ""}</span></div>`;
           })
           .join("");
       }
@@ -1030,6 +1117,7 @@
       });
 
       loadOil().then(autoLocate);
+      renderYearTabs();
       renderNextWindow();
       renderChart();
     </script>
